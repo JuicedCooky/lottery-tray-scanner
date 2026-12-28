@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { boxesFromDetection, isUsable, moveCorner, movePoints, rectPoints } from "../js/boxes.js";
+import { boxesFromDetection, gameTotals, isUsable, moveCorner, movePoints, rectPoints } from "../js/boxes.js";
 import { repoFromLocation } from "../js/github.js";
 import { claudeSize } from "../js/image.js";
 import { parseTickets } from "../js/parse.js";
@@ -56,10 +56,11 @@ const found = (o) => ({
 
 test("detections keep their slant, and are matched and clamped", () => {
   const list = [{ name: "A", price: 2 }];
-  const out = boxesFromDetection({ tickets: [found({ list_number: 1, top_right: at(900, 10) }), found({ list_number: 9 })] }, list, 200, 200);
+  const out = boxesFromDetection({ tickets: [found({ list_number: 1, copies: 7, top_right: at(900, 10) }), found({ list_number: 9, copies: 0 })] }, list, 200, 200);
   assert.deepEqual(out[0].points, [[40, 0], [200, 10], [60, 90], [5, 80]]);
   assert.deepEqual(out[0].ticket, { name: "A", price: 2 });
   assert.equal(out[1].ticket, null);
+  assert.deepEqual(out.map((b) => b.count), [7, 1]);
   assert.throws(() => boxesFromDetection({}, list, 10, 10));
 });
 
@@ -86,6 +87,15 @@ test("editing stays inside the photo and never folds a box", () => {
   assert.deepEqual(movePoints(box, -40, 500, 100, 100), rectPoints(0, 50, 50, 50));
   assert.deepEqual(moveCorner(box, 0, -5, 20, 100, 100)[0], [0, 20]);
   assert.equal(moveCorner(box, 0, 90, 90, 100, 100), box);
+});
+
+test("totals add up a game across trays and keep prices apart", () => {
+  const e = (name, price, count, printedText = "") => ({ name, price, count, printedText });
+  assert.deepEqual(
+    gameTotals([e("Bingo", 3, 4), e("Plunko", 5, 7), e("Bingo", 3, 2), e("Bingo", 5, 1), e(null, null, 3, "Hit"), e(null, null, 1)])
+      .map((t) => [t.label, t.price, t.count]),
+    [["Bingo", 3, 6], ["Plunko", 5, 7], ["Bingo", 5, 1], ["Hit (no name)", null, 3], ["No name", null, 1]],
+  );
 });
 
 test("repository from the page address", () => {

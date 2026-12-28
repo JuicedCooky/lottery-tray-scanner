@@ -1,4 +1,4 @@
-import { bounds } from "./boxes.js";
+import { bounds, gameTotals } from "./boxes.js";
 import { MODEL, separateTickets } from "./claude.js";
 import { $, h } from "./dom.js";
 import { boxStatus, createEditor } from "./editor.js";
@@ -208,6 +208,20 @@ $("#save-tickets").addEventListener("click", (e) =>
   }),
 );
 
+/* ---------- Totals ---------- */
+
+const sumCounts = (entries) => entries.reduce((sum, e) => sum + e.count, 0);
+
+function totalsTable(entries) {
+  return h("table", { class: "report totals" },
+    h("thead", {}, h("tr", {}, h("th", {}, "Game"), h("th", {}, "Price"), h("th", {}, "Tickets"))),
+    h("tbody", {}, gameTotals(entries).map((t) => h("tr", {},
+      h("td", {}, t.label), h("td", {}, formatPrice(t.price)), h("td", {}, String(t.count))))),
+    h("tfoot", {}, h("tr", {},
+      h("th", { colspan: 2, scope: "row" }, "All games"), h("td", {}, String(sumCounts(entries))))),
+  );
+}
+
 /* ---------- Scan ---------- */
 
 const editor = createEditor($("#editor"), {
@@ -218,7 +232,7 @@ const editor = createEditor($("#editor"), {
   },
   onAdd: (points) => {
     const tray = trays[current];
-    const box = { points, column: null, printed: "", ticket: null, confirmed: false };
+    const box = { points, column: null, count: 1, printed: "", ticket: null, confirmed: false };
     tray.boxes = [...tray.boxes, box];
     scanDirty = true;
     adding = false;
@@ -227,6 +241,26 @@ const editor = createEditor($("#editor"), {
 });
 
 const allBoxes = () => trays.flatMap((t) => t?.boxes ?? []);
+
+// A box as it is written to scan.json.
+const toEntry = (box) => ({
+  name: box.ticket?.name ?? null,
+  price: box.ticket?.price ?? null,
+  count: box.count,
+  confirmed: box.confirmed,
+  printedText: box.printed,
+  column: box.column,
+  corners: box.points,
+});
+
+function setCount(box, value) {
+  const count = Math.round(Number(value));
+  if (count >= 1) {
+    box.count = count;
+    scanDirty = true;
+  }
+  renderScan();
+}
 
 function select(box) {
   selected = box;
@@ -348,10 +382,11 @@ function renderPanel() {
   const tray = trays[current];
   if (!selected) {
     panel.replaceChildren(h("p", { class: "muted" }, tray.boxes.length
-      ? "Select a ticket on the photo to name it."
+      ? "Select a game on the photo to name and count it."
       : "Separate the tickets with Claude, or use Add box to draw them yourself."));
     return;
   }
+  const box = selected; // the count field can report a change after the selection moves on
   const status = boxStatus(selected);
   const area = bounds(selected.points);
   const crop = h("canvas", { width: area.w, height: area.h, role: "img", "aria-label": "Selected ticket" });
@@ -381,12 +416,18 @@ function renderPanel() {
   fill();
 
   panel.replaceChildren(
-    h("h2", {}, `Ticket ${tray.boxes.indexOf(selected) + 1} of ${tray.boxes.length}`),
+    h("h2", {}, `Game ${tray.boxes.indexOf(selected) + 1} of ${tray.boxes.length}`),
     crop,
     h("p", { class: "choice" }, selected.ticket
       ? `${selected.ticket.name} ${formatPrice(selected.ticket.price)}`
       : "No name yet"),
     selected.printed ? h("p", { class: "muted" }, `Printed on ticket: ${selected.printed}`) : "",
+    h("div", { class: "count" },
+      h("label", { for: "count" }, "Tickets in this fan"),
+      h("button", { type: "button", "aria-label": "One fewer", disabled: selected.count <= 1, onclick: () => setCount(selected, selected.count - 1) }, "−"),
+      h("input", { id: "count", type: "number", min: 1, inputmode: "numeric", value: selected.count, onchange: (e) => setCount(box, e.target.value) }),
+      h("button", { type: "button", "aria-label": "One more", onclick: () => setCount(selected, selected.count + 1) }, "+"),
+    ),
     h("div", { class: "actions" },
       status === "suggested" && h("button", { type: "button", class: "primary", onclick: () => assign(selected.ticket) }, "Confirm name"),
       status === "named" && h("button", {
@@ -424,7 +465,7 @@ function renderPanel() {
               const [first] = matches();
               if (!first) return;
               assign(first);
-              $("#panel input")?.focus();
+              $("#panel input[type=search]")?.focus();
             },
           }),
           names,
@@ -446,7 +487,7 @@ function renderScan() {
 
   const tray = trays[current];
   $("#workbench").hidden = !tray;
-  $("#savebar").hidden = !allBoxes().length;
+  $("#savebar").hidden = $("#totals").hidden = !allBoxes().length;
   if (!tray) return;
   $("#tray-title").textContent = `Tray ${current + 1}`;
   $("#accept").hidden = !tray.boxes.some((b) => boxStatus(b) === "suggested");
@@ -455,7 +496,10 @@ function renderScan() {
   editor.setAdding(adding);
   editor.show(tray, tray.boxes, selected);
   renderPanel();
-  $("#progress").textContent = `${allBoxes().filter((b) => b.confirmed).length} of ${allBoxes().length} named`;
+  const entries = allBoxes().map(toEntry);
+  $("#totals-table").replaceChildren(totalsTable(entries));
+  $("#progress").textContent =
+    `${entries.filter((e) => e.confirmed).length} of ${entries.length} games named, ${plural(sumCounts(entries), "ticket")}`;
 }
 
 $("#separate").addEventListener("click", () =>
@@ -474,7 +518,7 @@ $("#save-scan").addEventListener("click", (e) => {
   const boxes = allBoxes();
   const open = boxes.filter((b) => !b.confirmed).length;
   if (trays.some((t) => t?.state === "working")) return notify("Wait for Claude to finish before saving.", true);
-  if (open && !confirm(`${plural(open, "ticket")} still need${open === 1 ? "s" : ""} a confirmed name. Save anyway?`)) return;
+  if (open && !confirm(`${plural(open, "game")} still need${open === 1 ? "s" : ""} a confirmed name. Save anyway?`)) return;
   save(e.currentTarget, "Save scan", async () => {
     const now = new Date();
     const id = now.toISOString().replace(/[:.]/g, "-");
@@ -489,15 +533,7 @@ $("#save-scan").addEventListener("click", (e) => {
         image: `tray-${i + 1}.jpg`,
         width: tray.width,
         height: tray.height,
-        tickets: tray.boxes.map((b, n) => ({
-          position: n + 1,
-          name: b.ticket?.name ?? null,
-          price: b.ticket?.price ?? null,
-          confirmed: b.confirmed,
-          printedText: b.printed,
-          column: b.column,
-          corners: b.points,
-        })),
+        games: tray.boxes.map((b, n) => ({ position: n + 1, ...toEntry(b) })),
       });
     });
     const scan = {
@@ -507,7 +543,7 @@ $("#save-scan").addEventListener("click", (e) => {
       model: MODEL,
       trays: saved,
     };
-    const summary = { id, savedAt: scan.savedAt, trays: saved.length, tickets: boxes.length, named: boxes.length - open };
+    const summary = { id, savedAt: scan.savedAt, trays: saved.length, games: boxes.length, named: boxes.length - open, tickets: sumCounts(boxes) };
     scanDirty = false;
     try {
       const photos = [...trays];
@@ -562,7 +598,7 @@ async function loadHistory() {
           },
         },
           h("strong", {}, formatTime(scan.savedAt)),
-          h("span", {}, `${plural(scan.trays, "tray")}, ${scan.named} of ${scan.tickets} named`)))
+          h("span", {}, `${plural(scan.trays, "tray")}, ${scan.named} of ${scan.games} games named, ${plural(scan.tickets, "ticket")}`)))
       : [h("p", { class: "muted" }, "No scans saved yet.")]));
   } catch (error) {
     if (request === historyRequest) list.replaceChildren(h("p", {}, error.message));
@@ -585,7 +621,8 @@ async function openScan({ id }) {
       return res.blob();
     }));
     if (request !== historyRequest) return;
-    detail.replaceChildren();
+    detail.replaceChildren(h("div", { class: "totals-block" },
+      h("h2", {}, "Tickets per game"), totalsTable(scan.trays.flatMap((t) => t.games))));
     scan.trays.forEach((tray, i) => {
       const url = URL.createObjectURL(photos[i]);
       detailUrls.push(url);
@@ -594,16 +631,17 @@ async function openScan({ id }) {
         h("h2", {}, `Tray ${tray.tray}`),
         h("div", {}, stage),
         h("table", { class: "report" },
-          h("thead", {}, h("tr", {}, h("th", {}, "#"), h("th", {}, "Ticket"), h("th", {}, "Price"))),
-          h("tbody", {}, tray.tickets.map((t) => h("tr", {},
+          h("thead", {}, h("tr", {}, h("th", {}, "#"), h("th", {}, "Game"), h("th", {}, "Price"), h("th", {}, "Tickets"))),
+          h("tbody", {}, tray.games.map((t) => h("tr", {},
             h("td", {}, String(t.position)),
             h("td", {}, t.name ? `${t.name}${t.confirmed ? "" : " (not confirmed)"}` : "No name"),
-            h("td", {}, formatPrice(t.price))))),
+            h("td", {}, formatPrice(t.price)),
+            h("td", {}, String(t.count))))),
         ),
       ));
       createEditor(stage).show(
         { url, width: tray.width, height: tray.height },
-        tray.tickets.map((t) => ({ points: t.corners, ticket: t.name && { name: t.name }, confirmed: t.confirmed })),
+        tray.games.map((t) => ({ points: t.corners, ticket: t.name && { name: t.name }, confirmed: t.confirmed })),
       );
     });
   } catch (error) {

@@ -27,10 +27,11 @@ const SCHEMA = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["column", "printed_text", "top_left", "top_right", "bottom_right", "bottom_left", "list_number"],
+        required: ["column", "printed_text", "copies", "top_left", "top_right", "bottom_right", "bottom_left", "list_number"],
         properties: {
           column: { type: "integer", description: "Column in the tray, counted from 1 at the left" },
           printed_text: { type: "string", description: "Game name and price as printed on the ticket" },
+          copies: { type: "integer", description: "Copies of this game visible in the fan, including the front one" },
           top_left: CORNER,
           top_right: CORNER,
           bottom_right: CORNER,
@@ -65,6 +66,8 @@ Report each game in each column once. The whole fan is one entry, covering the f
 Outline each entry with four corners in absolute pixel coordinates, origin at the top left of the image. The corners must follow the ticket's own slanted edges, so the outline is a tilted four-sided shape, not an upright rectangle, and it should not cover the neighbouring column. top_left and top_right are at the back edge of the fan, bottom_left and bottom_right at the front edge. For tickets cut off by the photo, stop at the photo's edge.
 
 Report only the main tray, the one that fills most of the photo. Its raised frame marks where it ends; ignore tickets in other trays beyond the frame, and ignore empty slots, signs and watermarks. Include games in the main tray that are partly cut off or hidden.
+
+In copies, count the tickets you can see in the fan: the front copy plus one for each strip behind it. Count edge by edge from front to back, and use something that repeats once per ticket, such as the title, the price circle or the top edge, to check the count. A prize amount can appear more than once on a single ticket. Include strips that are only partly visible, and don't guess at copies you can't see.
 
 In printed_text, give the game's name as printed, joining words split across lines, then the ticket price if you can see it. The ticket price is the small amount, often in a circle near a top corner. Large amounts such as $500,000 are prizes: they can be part of a game's name but are never its price.
 

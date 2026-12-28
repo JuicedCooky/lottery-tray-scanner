@@ -3,7 +3,7 @@
 A GitHub Pages site for recording what is in three trays of lottery scratch tickets.
 
 1. **Tickets**: paste a column of ticket names from Excel and save it. The list is stored in `data/tickets.json` and used by the whole site.
-2. **Scan**: add a photo of each tray. Claude outlines each game (a fan of overlapping copies counts once) and suggests a name from the list. Confirm or change each name, and drag corners to fix outlines where needed.
+2. **Scan**: add a photo of each tray. Claude outlines each game (a fan of overlapping copies counts once) and suggests a name from the list, and counts the copies it can see. Confirm or change each name, and correct counts and drag corners where needed. A table totals the tickets of each game across all trays.
 3. **Save scan**: commits the photos and names to `data/scans/<UTC time>/`.
 4. **History**: browse saved scans.
 
@@ -20,6 +20,8 @@ In a public repository, saved photos and ticket lists are public too.
 
 ## Taking photos
 
+Counts only include tickets the camera can see: a copy completely hidden behind another is missed. Fan the tickets so each top edge shows.
+
 Photograph one tray at a time, close enough that the titles on the back tickets are readable. An angle is fine. Tickets in neighbouring trays beyond the frame are ignored.
 
 ## Pasting prices
@@ -28,7 +30,7 @@ A price can be in the same cell (`Crossword $3`), in the next column, or on its 
 
 ## Saved format
 
-`scan.json` lists each tray's games column by column, back to front, with `name`, `price`, `confirmed`, `printedText`, `column` (null for boxes drawn by hand) and the four `corners` as `[x, y]` pixels of the saved photo, clockwise from the top left. `confirmed: false` means the name is only Claude's suggestion.
+`scan.json` lists each tray's games column by column, back to front, with `name`, `price`, `count` (copies in the fan), `confirmed`, `printedText`, `column` (null for boxes drawn by hand) and the four `corners` as `[x, y]` pixels of the saved photo, clockwise from the top left. `confirmed: false` means the name is only Claude's suggestion.
 
 ## Development
 

@@ -89,6 +89,16 @@ svg.adding .box { pointer-events: none; }
 .names button:hover, .names button[aria-pressed="true"] { background: var(--green-soft); color: var(--ink); }
 .names :focus-visible { outline-offset: -3px; }
 
+#savebar button { flex: none; }
+.count { display: flex; align-items: center; gap: .4rem; }
+.count label { margin-right: auto; }
+.count button { min-width: 2.75rem; }
+.count input:not([type="checkbox"]) { width: 4.5rem; text-align: center; }
+
+.totals-block { display: grid; gap: .6rem; max-width: 46rem; }
+.report td:last-child, .report th:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.report tfoot { font-weight: 600; }
+
 #savebar { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 0 calc(-1 * var(--gap)); padding: .6rem var(--gap); background: var(--surface); border-top: 1px solid var(--line); z-index: 1; }
 
 #tickets { max-width: 46rem; }

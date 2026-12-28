@@ -1,5 +1,5 @@
 // A box outlines one ticket game in a tray. `points` holds its corners in image pixels, clockwise
-// from the top left: [[x, y], ...]. Trays are photographed at an angle, so boxes are rarely upright.
+// from the top left: [[x, y], ...]. `count` is how many copies are in the fan. Trays are photographed at an angle, so boxes are rarely upright.
 
 export const MIN_SIDE = 12;
 
@@ -61,10 +61,24 @@ export function boxesFromDetection(found, tickets, width, height) {
     boxes.push({
       points,
       column: Number.isInteger(t.column) ? t.column : 0,
+      count: Number.isInteger(t.copies) && t.copies > 0 ? t.copies : 1,
       printed: String(t.printed_text ?? ""),
       ticket: match ? { name: match.name, price: match.price } : null,
       confirmed: false,
     });
   }
   return trayOrder(boxes);
+}
+
+// Copies of each game across trays, in first-seen order. Games without a name are listed
+// by the text printed on them.
+export function gameTotals(entries) {
+  const totals = new Map();
+  for (const { name, price, printedText, count } of entries) {
+    const label = name ?? (printedText ? `${printedText} (no name)` : "No name");
+    const key = JSON.stringify([label.toLowerCase(), price]);
+    if (!totals.has(key)) totals.set(key, { label, price, count: 0 });
+    totals.get(key).count += count;
+  }
+  return [...totals.values()];
 }
