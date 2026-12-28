@@ -1,4 +1,4 @@
-import { MIN_SIDE, clampBox } from "./boxes.js";
+import { MIN_SIDE, bounds, moveCorner, movePoints, rectPoints } from "./boxes.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const s = (tag, attrs) => {
@@ -8,8 +8,6 @@ const s = (tag, attrs) => {
 };
 
 export const boxStatus = (box) => (!box.ticket ? "unnamed" : box.confirmed ? "named" : "suggested");
-
-const HANDLES = { nw: [0, 0], ne: [1, 0], sw: [0, 1], se: [1, 1] };
 
 // Draws a photo with its ticket boxes. Without callbacks it is a read-only view.
 export function createEditor(host, { onSelect, onChange, onAdd } = {}) {
@@ -42,22 +40,24 @@ export function createEditor(host, { onSelect, onChange, onAdd } = {}) {
     let top = null; // the selection goes above its neighbours
     boxes.forEach((box, i) => {
       const g = s("g", { class: `box ${boxStatus(box)}${box === selected ? " selected" : ""}` });
-      const rect = s("rect", { x: box.x, y: box.y, width: box.w, height: box.h, rx: 3 * px });
+      const outline = s("polygon", { class: "outline", points: box.points.join(" ") });
       const label = String(i + 1);
       const tagWidth = (label.length * 8 + 10) * px;
-      const text = s("text", { x: box.x + tagWidth / 2, y: box.y + 14 * px, "font-size": 13 * px });
+      const tagHeight = 19 * px;
+      const x = Math.min(box.points[0][0], photo.width - tagWidth);
+      const y = Math.min(box.points[0][1], photo.height - tagHeight);
+      const text = s("text", { x: x + tagWidth / 2, y: y + 14 * px, "font-size": 13 * px });
       text.textContent = label;
-      g.append(rect, s("rect", { class: "tag", x: box.x, y: box.y, width: tagWidth, height: 19 * px, rx: 3 * px }), text);
+      g.append(outline, s("rect", { class: "tag", x, y, width: tagWidth, height: tagHeight, rx: 3 * px }), text);
       if (onSelect) g.addEventListener("click", () => !adding && onSelect(box));
       if (editable && box === selected && !adding) {
-        rect.classList.add("grab");
-        rect.addEventListener("pointerdown", (e) => drag(e, box, null));
-        for (const [name, [hx, hy]] of Object.entries(HANDLES)) {
-          const at = { cx: box.x + hx * box.w, cy: box.y + hy * box.h };
-          const hit = s("circle", { ...at, r: 16 * px, class: `hit ${name}` });
-          hit.addEventListener("pointerdown", (e) => drag(e, box, [hx, hy]));
-          g.append(s("circle", { ...at, r: 6 * px, class: "handle" }), hit);
-        }
+        outline.classList.add("grab");
+        outline.addEventListener("pointerdown", (e) => drag(e, box, null));
+        box.points.forEach(([cx, cy], corner) => {
+          const hit = s("circle", { cx, cy, r: 16 * px, class: "hit" });
+          hit.addEventListener("pointerdown", (e) => drag(e, box, corner));
+          g.append(s("circle", { cx, cy, r: 6 * px, class: "handle" }), hit);
+        });
       }
       if (box === selected) top = g;
       else svg.append(g);
@@ -86,28 +86,16 @@ export function createEditor(host, { onSelect, onChange, onAdd } = {}) {
 
   function drag(event, box, corner) {
     const start = point(event);
-    const from = { x: box.x, y: box.y, w: box.w, h: box.h };
+    const from = box.points;
     let moved = false;
     track(
       event,
       (p) => {
         const dx = p.x - start.x;
         const dy = p.y - start.y;
-        const next = { ...from };
-        if (!corner) {
-          next.x += dx;
-          next.y += dy;
-        } else {
-          const right = from.x + from.w;
-          const bottom = from.y + from.h;
-          const cx = Math.min(Math.max(corner[0] ? right + dx : from.x + dx, 0), photo.width);
-          const cy = Math.min(Math.max(corner[1] ? bottom + dy : from.y + dy, 0), photo.height);
-          next.w = Math.max(corner[0] ? cx - from.x : right - cx, MIN_SIDE);
-          next.h = Math.max(corner[1] ? cy - from.y : bottom - cy, MIN_SIDE);
-          if (!corner[0]) next.x = right - next.w;
-          if (!corner[1]) next.y = bottom - next.h;
-        }
-        Object.assign(box, clampBox(next, photo.width, photo.height));
+        box.points = corner === null
+          ? movePoints(from, dx, dy, photo.width, photo.height)
+          : moveCorner(box.points, corner, from[corner][0] + dx, from[corner][1] + dy, photo.width, photo.height);
         moved = true;
         draw();
       },
@@ -117,17 +105,22 @@ export function createEditor(host, { onSelect, onChange, onAdd } = {}) {
 
   svg.addEventListener("pointerdown", (event) => {
     if (!adding || !photo) return;
-    const a = point(event);
+    const inside = (p) => ({
+      x: Math.round(Math.min(Math.max(p.x, 0), photo.width)),
+      y: Math.round(Math.min(Math.max(p.y, 0), photo.height)),
+    });
+    const a = inside(point(event));
     track(
       event,
-      (b) => {
+      (p) => {
+        const b = inside(p);
         draft = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
         draw();
       },
       (finished) => {
         const box = draft;
         draft = null;
-        if (finished && box && box.w >= MIN_SIDE && box.h >= MIN_SIDE) onAdd(clampBox(box, photo.width, photo.height));
+        if (finished && box && box.w >= MIN_SIDE && box.h >= MIN_SIDE) onAdd(rectPoints(box.x, box.y, box.w, box.h));
         else draw();
       },
     );
@@ -146,7 +139,8 @@ export function createEditor(host, { onSelect, onChange, onAdd } = {}) {
       const scroller = host.parentElement;
       if (reveal && scroller.scrollHeight > scroller.clientHeight) {
         const scale = host.clientHeight / photo.height;
-        const middle = (selected.y + selected.h / 2) * scale;
+        const { y, h } = bounds(selected.points);
+        const middle = (y + h / 2) * scale;
         scroller.scrollTo({ top: middle - scroller.clientHeight / 2 });
       }
     },

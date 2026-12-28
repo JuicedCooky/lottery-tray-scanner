@@ -1,4 +1,4 @@
-import { readingOrder } from "./boxes.js";
+import { bounds } from "./boxes.js";
 import { MODEL, separateTickets } from "./claude.js";
 import { $, h } from "./dom.js";
 import { boxStatus, createEditor } from "./editor.js";
@@ -216,10 +216,10 @@ const editor = createEditor($("#editor"), {
     scanDirty = true;
     renderScan();
   },
-  onAdd: (rect) => {
+  onAdd: (points) => {
     const tray = trays[current];
-    const box = { ...rect, printed: "", ticket: null, confirmed: false };
-    tray.boxes = readingOrder([...tray.boxes, box]);
+    const box = { points, column: null, printed: "", ticket: null, confirmed: false };
+    tray.boxes = [...tray.boxes, box];
     scanDirty = true;
     adding = false;
     select(box);
@@ -353,9 +353,16 @@ function renderPanel() {
     return;
   }
   const status = boxStatus(selected);
-  const crop = h("canvas", { width: selected.w, height: selected.h, role: "img", "aria-label": "Selected ticket" });
-  const drawCrop = () => crop.getContext("2d")
-    .drawImage(editor.img, selected.x, selected.y, selected.w, selected.h, 0, 0, selected.w, selected.h);
+  const area = bounds(selected.points);
+  const crop = h("canvas", { width: area.w, height: area.h, role: "img", "aria-label": "Selected ticket" });
+  const outline = selected.points;
+  const drawCrop = () => {
+    const ctx = crop.getContext("2d");
+    ctx.beginPath();
+    for (const [x, y] of outline) ctx.lineTo(x - area.x, y - area.y);
+    ctx.clip();
+    ctx.drawImage(editor.img, area.x, area.y, area.w, area.h, 0, 0, area.w, area.h);
+  };
   if (editor.img.complete && editor.img.naturalWidth) drawCrop();
   else editor.img.addEventListener("load", () => crop.isConnected && drawCrop(), { once: true });
 
@@ -488,7 +495,8 @@ $("#save-scan").addEventListener("click", (e) => {
           price: b.ticket?.price ?? null,
           confirmed: b.confirmed,
           printedText: b.printed,
-          box: { x: b.x, y: b.y, w: b.w, h: b.h },
+          column: b.column,
+          corners: b.points,
         })),
       });
     });
@@ -595,7 +603,7 @@ async function openScan({ id }) {
       ));
       createEditor(stage).show(
         { url, width: tray.width, height: tray.height },
-        tray.tickets.map((t) => ({ ...t.box, ticket: t.name && { name: t.name }, confirmed: t.confirmed })),
+        tray.tickets.map((t) => ({ points: t.corners, ticket: t.name && { name: t.name }, confirmed: t.confirmed })),
       );
     });
   } catch (error) {

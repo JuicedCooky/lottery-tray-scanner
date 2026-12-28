@@ -3,7 +3,7 @@
 A GitHub Pages site for recording what is in three trays of lottery scratch tickets.
 
 1. **Tickets**: paste a column of ticket names from Excel and save it. The list is stored in `data/tickets.json` and used by the whole site.
-2. **Scan**: add a photo of each tray. Claude draws a box around every ticket and suggests a name from the list. Confirm or change each name, and fix boxes where needed.
+2. **Scan**: add a photo of each tray. Claude outlines each game (a fan of overlapping copies counts once) and suggests a name from the list. Confirm or change each name, and drag corners to fix outlines where needed.
 3. **Save scan**: commits the photos and names to `data/scans/<UTC time>/`.
 4. **History**: browse saved scans.
 
@@ -18,13 +18,17 @@ Keys are kept in the browser, never in the repository. They last until the tab c
 
 In a public repository, saved photos and ticket lists are public too.
 
+## Taking photos
+
+Photograph one tray at a time, close enough that the titles on the back tickets are readable. An angle is fine. Tickets in neighbouring trays beyond the frame are ignored.
+
 ## Pasting prices
 
 A price can be in the same cell (`Crossword $3`), in the next column, or on its own row. A price row applies to the ticket above it, unless the column starts with a price, in which case each price is a heading for the tickets below it. Amounts over $100 are treated as part of the name.
 
 ## Saved format
 
-`scan.json` lists each tray's tickets in reading order with `name`, `price`, `confirmed`, `printedText` and the `box` in pixels of the saved photo. `confirmed: false` means the name is only Claude's suggestion.
+`scan.json` lists each tray's games column by column, back to front, with `name`, `price`, `confirmed`, `printedText`, `column` (null for boxes drawn by hand) and the four `corners` as `[x, y]` pixels of the saved photo, clockwise from the top left. `confirmed: false` means the name is only Claude's suggestion.
 
 ## Development
 

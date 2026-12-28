@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { boxesFromDetection, readingOrder } from "../js/boxes.js";
+import { boxesFromDetection, isUsable, moveCorner, movePoints, rectPoints } from "../js/boxes.js";
 import { repoFromLocation } from "../js/github.js";
 import { claudeSize } from "../js/image.js";
 import { parseTickets } from "../js/parse.js";
@@ -48,23 +48,44 @@ test("image size matches the documented examples and always fits", () => {
   }
 });
 
-test("reading order tolerates uneven rows", () => {
-  const b = (id, x, y) => ({ id, x, y, w: 90, h: 100 });
-  assert.deepEqual(readingOrder([b(4, 100, 125), b(2, 100, 0), b(3, 0, 130), b(1, 0, 12)]).map((x) => x.id), [1, 2, 3, 4]);
+const at = (x, y) => ({ x, y });
+const found = (o) => ({
+  column: 1, printed_text: "x", list_number: null,
+  top_left: at(40, 0), top_right: at(90, 10), bottom_right: at(60, 90), bottom_left: at(5, 80), ...o,
 });
 
-test("detections are clamped, matched and filtered", () => {
-  const t = (o) => ({ printed_text: "x", x1: 0, y1: 0, x2: 50, y2: 50, list_number: null, ...o });
+test("detections keep their slant, and are matched and clamped", () => {
   const list = [{ name: "A", price: 2 }];
-  const out = boxesFromDetection(
-    { tickets: [t({ list_number: 1, x2: 900 }), t({ list_number: 9, y1: 100, y2: 190 }), t({ x2: 3 }), t({ x1: null })] },
-    list, 200, 200,
-  );
-  assert.equal(out.length, 2);
-  assert.equal(out[0].w, 200);
+  const out = boxesFromDetection({ tickets: [found({ list_number: 1, top_right: at(900, 10) }), found({ list_number: 9 })] }, list, 200, 200);
+  assert.deepEqual(out[0].points, [[40, 0], [200, 10], [60, 90], [5, 80]]);
   assert.deepEqual(out[0].ticket, { name: "A", price: 2 });
   assert.equal(out[1].ticket, null);
   assert.throws(() => boxesFromDetection({}, list, 10, 10));
+});
+
+test("detections go column by column, back to front", () => {
+  const low = { top_left: at(40, 100), top_right: at(90, 110), bottom_right: at(60, 190), bottom_left: at(5, 180) };
+  const out = boxesFromDetection({ tickets: [
+    found({ column: 2, printed_text: "c" }), found({ ...low, printed_text: "b" }), found({ printed_text: "a" }),
+  ] }, [], 200, 200);
+  assert.deepEqual(out.map((b) => b.printed), ["a", "b", "c"]);
+});
+
+test("crossed corners become a rectangle and specks are dropped", () => {
+  const out = boxesFromDetection({ tickets: [
+    found({ top_left: at(90, 10), top_right: at(40, 0) }),
+    found({ top_left: at(1, 1), top_right: at(4, 1), bottom_right: at(4, 4), bottom_left: at(1, 4) }),
+    found({ top_left: null }),
+  ] }, [], 200, 200);
+  assert.equal(out.length, 1);
+  assert.ok(isUsable(out[0].points));
+});
+
+test("editing stays inside the photo and never folds a box", () => {
+  const box = rectPoints(10, 10, 50, 50);
+  assert.deepEqual(movePoints(box, -40, 500, 100, 100), rectPoints(0, 50, 50, 50));
+  assert.deepEqual(moveCorner(box, 0, -5, 20, 100, 100)[0], [0, 20]);
+  assert.equal(moveCorner(box, 0, 90, 90, 100, 100), box);
 });
 
 test("repository from the page address", () => {

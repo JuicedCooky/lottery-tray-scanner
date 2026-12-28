@@ -1,31 +1,47 @@
-// Boxes are { x, y, w, h } in image pixels.
+// A box outlines one ticket game in a tray. `points` holds its corners in image pixels, clockwise
+// from the top left: [[x, y], ...]. Trays are photographed at an angle, so boxes are rarely upright.
 
 export const MIN_SIDE = 12;
 
-export function clampBox(box, width, height) {
-  const w = Math.min(Math.max(box.w, MIN_SIDE), width);
-  const h = Math.min(Math.max(box.h, MIN_SIDE), height);
-  return {
-    x: Math.round(Math.min(Math.max(box.x, 0), width - w)),
-    y: Math.round(Math.min(Math.max(box.y, 0), height - h)),
-    w: Math.round(w),
-    h: Math.round(h),
-  };
+const clamp = (n, max) => Math.round(Math.min(Math.max(n, 0), max));
+
+export const rectPoints = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+
+export function bounds(points) {
+  const xs = points.map(([x]) => x);
+  const ys = points.map(([, y]) => y);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
 }
 
-// Left to right, then top to bottom, tolerating rows that aren't perfectly level.
-export function readingOrder(boxes) {
-  if (!boxes.length) return [];
-  const midY = (b) => b.y + b.h / 2;
-  const heights = boxes.map((b) => b.h).sort((a, b) => a - b);
-  const tolerance = heights[Math.floor(heights.length / 2)] / 2;
-  const rows = [];
-  for (const box of [...boxes].sort((a, b) => midY(a) - midY(b))) {
-    const row = rows.at(-1);
-    if (row && midY(box) - row.reduce((sum, b) => sum + midY(b), 0) / row.length < tolerance) row.push(box);
-    else rows.push([box]);
-  }
-  return rows.flatMap((row) => row.sort((a, b) => a.x - b.x));
+// Convex, clockwise and big enough to grab.
+export function isUsable(points) {
+  const { w, h } = bounds(points);
+  return w >= MIN_SIDE && h >= MIN_SIDE && points.every(([ax, ay], i) => {
+    const [bx, by] = points[(i + 1) % 4];
+    const [cx, cy] = points[(i + 2) % 4];
+    return (bx - ax) * (cy - by) - (by - ay) * (cx - bx) > 0;
+  });
+}
+
+export function movePoints(points, dx, dy, width, height) {
+  const b = bounds(points);
+  const mx = Math.min(Math.max(dx, -b.x), width - b.x - b.w);
+  const my = Math.min(Math.max(dy, -b.y), height - b.y - b.h);
+  return points.map(([x, y]) => [Math.round(x + mx), Math.round(y + my)]);
+}
+
+// Returns the points unchanged when the move would fold the box over itself.
+export function moveCorner(points, corner, x, y, width, height) {
+  const next = points.map((p, i) => (i === corner ? [clamp(x, width), clamp(y, height)] : p));
+  return isUsable(next) ? next : points;
+}
+
+// Columns left to right, and within a column from the back of the tray to the front.
+export function trayOrder(boxes) {
+  const midY = (b) => b.points.reduce((sum, [, y]) => sum + y, 0);
+  return [...boxes].sort((a, b) => a.column - b.column || midY(a) - midY(b));
 }
 
 // Claude's answer -> boxes. `tickets` must be the list that was sent with the request.
@@ -33,20 +49,22 @@ export function boxesFromDetection(found, tickets, width, height) {
   if (!Array.isArray(found?.tickets)) throw new Error("Claude's answer had no ticket list. Try again.");
   const boxes = [];
   for (const t of found.tickets) {
-    const corners = [t.x1, t.y1, t.x2, t.y2];
-    if (!corners.every(Number.isFinite)) continue;
-    const x1 = Math.max(Math.min(t.x1, t.x2), 0);
-    const y1 = Math.max(Math.min(t.y1, t.y2), 0);
-    const x2 = Math.min(Math.max(t.x1, t.x2), width);
-    const y2 = Math.min(Math.max(t.y1, t.y2), height);
-    if (x2 - x1 < MIN_SIDE || y2 - y1 < MIN_SIDE) continue;
+    const corners = [t.top_left, t.top_right, t.bottom_right, t.bottom_left];
+    if (!corners.every((c) => Number.isFinite(c?.x) && Number.isFinite(c?.y))) continue;
+    let points = corners.map((c) => [clamp(c.x, width), clamp(c.y, height)]);
+    if (!isUsable(points)) {
+      const b = bounds(points);
+      points = rectPoints(b.x, b.y, b.w, b.h);
+      if (!isUsable(points)) continue;
+    }
     const match = Number.isInteger(t.list_number) ? tickets[t.list_number - 1] : undefined;
     boxes.push({
-      ...clampBox({ x: x1, y: y1, w: x2 - x1, h: y2 - y1 }, width, height),
+      points,
+      column: Number.isInteger(t.column) ? t.column : 0,
       printed: String(t.printed_text ?? ""),
       ticket: match ? { name: match.name, price: match.price } : null,
       confirmed: false,
     });
   }
-  return readingOrder(boxes);
+  return trayOrder(boxes);
 }

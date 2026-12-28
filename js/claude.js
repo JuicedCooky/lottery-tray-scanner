@@ -10,6 +10,13 @@ import { blobToBase64 } from "./image.js";
 
 export const MODEL = "claude-opus-5-6";
 
+const CORNER = {
+  type: "object",
+  additionalProperties: false,
+  required: ["x", "y"],
+  properties: { x: { type: "integer" }, y: { type: "integer" } },
+};
+
 const SCHEMA = {
   type: "object",
   additionalProperties: false,
@@ -20,13 +27,14 @@ const SCHEMA = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["printed_text", "x1", "y1", "x2", "y2", "list_number"],
+        required: ["column", "printed_text", "top_left", "top_right", "bottom_right", "bottom_left", "list_number"],
         properties: {
+          column: { type: "integer", description: "Column in the tray, counted from 1 at the left" },
           printed_text: { type: "string", description: "Game name and price as printed on the ticket" },
-          x1: { type: "integer", description: "Left edge in pixels" },
-          y1: { type: "integer", description: "Top edge in pixels" },
-          x2: { type: "integer", description: "Right edge in pixels" },
-          y2: { type: "integer", description: "Bottom edge in pixels" },
+          top_left: CORNER,
+          top_right: CORNER,
+          bottom_right: CORNER,
+          bottom_left: CORNER,
           list_number: {
             anyOf: [{ type: "integer" }, { type: "null" }],
             description: "Number of the matching ticket in the list, or null",
@@ -45,9 +53,20 @@ function buildPrompt(photo, tickets) {
 ${tickets.map((t, i) => `${i + 1}. ${t.name}${t.price === null ? "" : ` ($${t.price})`}`).join("\n")}
 </ticket_list>`
     : "No ticket list is available, so set list_number to null for every ticket.";
-  return `This photo shows one display tray of lottery scratch tickets. The image is ${photo.width} pixels wide and ${photo.height} pixels high.
+  return `This photo shows a store's display tray of lottery scratch tickets, usually seen at an angle. The image is ${photo.width} pixels wide and ${photo.height} pixels high.
 
-Find every ticket slot that holds a ticket and give one tight bounding box per slot, in absolute pixel coordinates with the origin at the top left. Neighbouring tickets get separate boxes even when they touch or show the same game. A stack or strip of tickets in one slot is one box. Include tickets that are partly hidden. Skip empty slots, price tags, signs and anything outside the tray.
+How the tray is laid out:
+- Tickets sit in side-by-side columns running from the back of the tray (top of the photo) to the front (bottom).
+- Each game is a fan of several copies. The front copy is fully visible, and only the top strip of each copy behind it shows, so the same title or prize amount repeats up the column.
+- One column often holds more than one game: behind the last strip of the front game, the strips of a different game begin. Some games show only as strips.
+
+Report each game in each column once. The whole fan is one entry, covering the front copy and all of its own strips. Start a new entry where the artwork or title changes to a different game. If the same game fills two columns, report it once per column.
+
+Outline each entry with four corners in absolute pixel coordinates, origin at the top left of the image. The corners must follow the ticket's own slanted edges, so the outline is a tilted four-sided shape, not an upright rectangle, and it should not cover the neighbouring column. top_left and top_right are at the back edge of the fan, bottom_left and bottom_right at the front edge. For tickets cut off by the photo, stop at the photo's edge.
+
+Report only the main tray, the one that fills most of the photo. Its raised frame marks where it ends; ignore tickets in other trays beyond the frame, and ignore empty slots, signs and watermarks. Include games in the main tray that are partly cut off or hidden.
+
+In printed_text, give the game's name as printed, joining words split across lines, then the ticket price if you can see it. The ticket price is the small amount, often in a circle near a top corner. Large amounts such as $500,000 are prizes: they can be part of a game's name but are never its price.
 
 ${list}`;
 }
