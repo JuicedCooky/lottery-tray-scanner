@@ -1,42 +1,52 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { boxesFromDetection, gameTotals, isUsable, moveCorner, movePoints, rectPoints } from "../js/boxes.js";
+import { boxesFromDetection, isUsable, moveCorner, movePoints, rectPoints } from "../js/boxes.js";
 import { repoFromLocation } from "../js/github.js";
 import { claudeSize } from "../js/image.js";
-import { parseTickets } from "../js/parse.js";
+import { mergeInto, parseTickets } from "../js/parse.js";
+import { gameTotals } from "../js/totals.js";
 
-const pairs = (text) => parseTickets(text).map((t) => [t.name, t.price]);
+const rows = (text) => parseTickets(text).map((t) => [t.name, t.count, t.price]);
 
-test("plain column, header, blanks and duplicates", () => {
-  assert.deepEqual(pairs("Ticket Name\r\nCrossword\r\n\r\nBingo\r\nCrossword\r\n"), [["Crossword", null], ["Bingo", null]]);
-  assert.deepEqual(pairs(""), []);
+test("name and number of tickets in two columns", () => {
+  assert.deepEqual(rows("Ticket Name\tQty\r\nCrossword\t12\r\n\r\nBingo\t1,200\r\nPlunko\t0\r\nHit\r\n"),
+    [["Crossword", 12, null], ["Bingo", 1200, null], ["Plunko", 0, null], ["Hit", 0, null]]);
+  assert.deepEqual(rows(""), []);
 });
 
-test("price inside the cell", () => {
-  assert.deepEqual(pairs("Crossword $3\nBingo - $5.00\nLucky 7s ($2)\n$10 Gold Rush\nInstant 4$\nHalf $2.50"), [
-    ["Crossword", 3], ["Bingo", 5], ["Lucky 7s", 2], ["Gold Rush", 10], ["Instant", 4], ["Half", 2.5],
-  ]);
+test("a plain number is never a price, and a price is never a number of tickets", () => {
+  assert.deepEqual(rows("Crossword\t5\nBingo\t$5\t8\nHit\t5.00\t3\nWild $10\t4"),
+    [["Crossword", 5, null], ["Bingo", 8, 5], ["Hit", 3, 5], ["Wild", 4, 10]]);
+  assert.deepEqual(rows("Crossword\n$3"), [["Crossword", 0, 3]]);
 });
 
-test("prize amounts and numbers stay in the name", () => {
-  assert.deepEqual(pairs("$1,000,000 Bonus $20\nWin $500,000\n7 11 21\n$500 Frenzy"), [
-    ["$1,000,000 Bonus", 20], ["Win $500,000", null], ["7 11 21", null], ["$500 Frenzy", null],
-  ]);
+test("the number after the name wins over a game number before it", () => {
+  assert.deepEqual(rows("2371\tCrossword\t12\n2372\tBingo\t7"), [["Crossword", 12, null], ["Bingo", 7, null]]);
 });
 
-test("price in a second column", () => {
-  assert.deepEqual(pairs("Name\tPrice\nCrossword\t$3.00\nBingo\t5"), [["Crossword", 3], ["Bingo", 5]]);
+test("a single column: number on its own row or in the same cell", () => {
+  assert.deepEqual(rows("Crossword\n12\nBingo\n8"), [["Crossword", 12, null], ["Bingo", 8, null]]);
+  assert.deepEqual(rows("Crossword, 12\nBingo - 8\nHit x5\nWild (3)\nPlunko: 4"),
+    [["Crossword", 12, null], ["Bingo", 8, null], ["Hit", 5, null], ["Wild", 3, null], ["Plunko", 4, null]]);
+  assert.deepEqual(rows("Crossword 12\nLucky 7 9"), [["Crossword", 12, null], ["Lucky 7", 9, null]]);
 });
 
-test("price on its own row", () => {
-  assert.deepEqual(pairs("Crossword\n$3\nBingo\n$5"), [["Crossword", 3], ["Bingo", 5]]);
-  assert.deepEqual(pairs("$2\nA\nB\n$5\nC"), [["A", 2], ["B", 2], ["C", 5]]);
+test("numbers that belong to a name stay in it", () => {
+  assert.deepEqual(rows("Lucky 7\t4\n7 11 21\t6\n$1,000,000 Bonus\t2\nWin $500,000\t1"),
+    [["Lucky 7", 4, null], ["7 11 21", 6, null], ["$1,000,000 Bonus", 2, null], ["Win $500,000", 1, null]]);
+  assert.deepEqual(rows("Lucky 7\nWin $500,000\nBingo"),
+    [["Lucky 7", 0, null], ["Win $500,000", 0, null], ["Bingo", 0, null]]);
 });
 
-test("quoted cells with line breaks", () => {
-  assert.deepEqual(pairs('"Super\nCrossword"\t$5\n"The ""Big"" One"\n"Lucky" Dog'), [
-    ["Super Crossword", 5], ['The "Big" One', null], ['"Lucky" Dog', null],
-  ]);
+test("price headings, repeated games and line breaks in cells", () => {
+  assert.deepEqual(rows("$2\nA\t1\nB\t2\n$5\nC\t3"), [["A", 1, 2], ["B", 2, 2], ["C", 3, 5]]);
+  assert.deepEqual(rows('"Super\nCrossword"\t5\nSuper Crossword\t4\n"The ""Big"" One"\t1'),
+    [["Super Crossword", 9, null], ['The "Big" One', 1, null]]);
+});
+
+test("adding to a list updates games already on it", () => {
+  const list = parseTickets("A\t1\nB\t2");
+  assert.deepEqual(mergeInto(list, parseTickets("B\t9\nC\t3")).map((t) => [t.name, t.count]), [["A", 1], ["B", 9], ["C", 3]]);
 });
 
 test("image size matches the documented examples and always fits", () => {
@@ -89,12 +99,13 @@ test("editing stays inside the photo and never folds a box", () => {
   assert.equal(moveCorner(box, 0, 90, 90, 100, 100), box);
 });
 
-test("totals add up a game across trays and keep prices apart", () => {
+test("scanned tickets add to the pasted number", () => {
   const e = (name, price, count, printedText = "") => ({ name, price, count, printedText });
+  const list = [e("Bingo", null, 10), e("Plunko", 5, 2), e("Wild", null, 4)];
   assert.deepEqual(
-    gameTotals([e("Bingo", 3, 4), e("Plunko", 5, 7), e("Bingo", 3, 2), e("Bingo", 5, 1), e(null, null, 3, "Hit"), e(null, null, 1)])
-      .map((t) => [t.label, t.price, t.count]),
-    [["Bingo", 3, 6], ["Plunko", 5, 7], ["Bingo", 5, 1], ["Hit (no name)", null, 3], ["No name", null, 1]],
+    gameTotals(list, [e("Bingo", null, 4), e("Plunko", 5, 7), e("Bingo", null, 2), e(null, null, 3, "Hit")])
+      .map((t) => [t.name, t.pasted, t.scanned, t.total]),
+    [["Bingo", 10, 6, 16], ["Plunko", 2, 7, 9], ["Wild", 4, 0, 4], ["Hit (no name)", 0, 3, 3]],
   );
 });
 

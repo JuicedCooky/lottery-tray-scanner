@@ -2,8 +2,8 @@
 
 A GitHub Pages site for recording what is in three trays of lottery scratch tickets.
 
-1. **Tickets**: paste a column of ticket names from Excel and save it. The list is stored in `data/tickets.json` and used by the whole site.
-2. **Scan**: add a photo of each tray. Claude outlines each game (a fan of overlapping copies counts once) and suggests a name from the list, and counts the copies it can see. Confirm or change each name, and correct counts and drag corners where needed. A table totals the tickets of each game across all trays.
+1. **Tickets**: paste ticket names and the number of tickets from Excel, then save. The list is stored in `data/tickets.json` and used by the whole site.
+2. **Scan**: add a photo of each tray. Claude outlines each game (a fan of overlapping copies counts once) and suggests a name from the list, and counts the copies it can see. Confirm or change each name, and correct counts and drag corners where needed. A table adds the scanned tickets to the pasted numbers.
 3. **Save scan**: commits the photos and names to `data/scans/<UTC time>/`.
 4. **History**: browse saved scans.
 
@@ -24,13 +24,19 @@ Counts only include tickets the camera can see: a copy completely hidden behind 
 
 Photograph one tray at a time, close enough that the titles on the back tickets are readable. An angle is fine. Tickets in neighbouring trays beyond the frame are ignored.
 
-## Pasting prices
+## Pasting tickets
 
-A price can be in the same cell (`Crossword $3`), in the next column, or on its own row. A price row applies to the ticket above it, unless the column starts with a price, in which case each price is a heading for the tickets below it. Amounts over $100 are treated as part of the name.
+Paste the ticket names with the number of tickets you have. The number can be in the next column, on its own row under the name, or in the same cell (`Crossword, 12`, `Crossword x12`). `Crossword 12` also works when every row ends in a number; a lone `Lucky 7` stays a name. Rows for the same game are added together, and "Add to list" replaces the number of a game already on the list.
+
+A plain number is never treated as a price. Prices are optional and must be written as money (`$3` or `3.00`); they help tell games with similar names apart.
+
+## Totals
+
+Total = pasted number + tickets scanned in all three trays. Saving a scan records the totals in the scan but doesn't change the pasted numbers, so scanning the same trays again doesn't count them twice. Paste new numbers when your stock changes.
 
 ## Saved format
 
-`scan.json` lists each tray's games column by column, back to front, with `name`, `price`, `count` (copies in the fan), `confirmed`, `printedText`, `column` (null for boxes drawn by hand) and the four `corners` as `[x, y]` pixels of the saved photo, clockwise from the top left. `confirmed: false` means the name is only Claude's suggestion.
+`scan.json` holds the `totals` per game (`pasted`, `scanned`, `total`) and lists each tray's games column by column, back to front, with `name`, `price`, `count` (copies in the fan), `confirmed`, `printedText`, `column` (null for boxes drawn by hand) and the four `corners` as `[x, y]` pixels of the saved photo, clockwise from the top left. `confirmed: false` means the name is only Claude's suggestion.
 
 ## Development
 

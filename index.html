@@ -45,7 +45,8 @@
         <aside id="panel"></aside>
       </div>
       <div id="totals" class="totals-block" hidden>
-        <h2>Tickets per game, all trays</h2>
+        <h2>Tickets per game</h2>
+        <p class="muted">Total is the pasted number plus the tickets scanned in all trays.</p>
         <div id="totals-table"></div>
       </div>
       <div id="savebar" hidden>
@@ -56,16 +57,16 @@
 
     <section id="tickets" hidden>
       <h2>Ticket list</h2>
-      <p class="muted">Copy a column of ticket names from Excel and paste it here. Prices are picked up from the same cell, the next column, or their own row.</p>
+      <p class="muted">Copy the ticket names and the number of tickets from Excel and paste them here. Scanned tickets are added to these numbers.</p>
       <label for="paste">Cells from Excel</label>
-      <textarea id="paste" rows="6" placeholder="Crossword $3&#10;Bingo $5"></textarea>
+      <textarea id="paste" rows="6" placeholder="Crossword&#9;12&#10;Bingo&#9;8"></textarea>
       <div class="actions">
         <button id="paste-replace" type="button">Replace list</button>
         <button id="paste-add" type="button">Add to list</button>
         <span id="paste-count" class="muted"></span>
       </div>
       <table id="ticket-table">
-        <thead><tr><th>Name</th><th>Price</th><th><span class="sr">Remove</span></th></tr></thead>
+        <thead><tr><th>Name</th><th>Price</th><th>Tickets</th><th><span class="sr">Remove</span></th></tr></thead>
         <tbody></tbody>
       </table>
       <p id="tickets-empty" class="muted">No tickets yet.</p>

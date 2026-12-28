@@ -69,16 +69,3 @@ export function boxesFromDetection(found, tickets, width, height) {
   }
   return trayOrder(boxes);
 }
-
-// Copies of each game across trays, in first-seen order. Games without a name are listed
-// by the text printed on them.
-export function gameTotals(entries) {
-  const totals = new Map();
-  for (const { name, price, printedText, count } of entries) {
-    const label = name ?? (printedText ? `${printedText} (no name)` : "No name");
-    const key = JSON.stringify([label.toLowerCase(), price]);
-    if (!totals.has(key)) totals.set(key, { label, price, count: 0 });
-    totals.get(key).count += count;
-  }
-  return [...totals.values()];
-}

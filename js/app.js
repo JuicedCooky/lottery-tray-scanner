@@ -1,10 +1,11 @@
-import { bounds, gameTotals } from "./boxes.js";
+import { bounds } from "./boxes.js";
 import { MODEL, separateTickets } from "./claude.js";
 import { $, h } from "./dom.js";
 import { boxStatus, createEditor } from "./editor.js";
 import { createStore, repoFromLocation } from "./github.js";
 import { blobToBase64, loadPhoto } from "./image.js";
-import { dedupe, formatPrice, parsePriceOnly, parseTickets, ticketKey } from "./parse.js";
+import { combine, formatPrice, mergeInto, parsePriceOnly, parseTickets, ticketKey } from "./parse.js";
+import { gameTotals, sumOf } from "./totals.js";
 
 const TICKETS_PATH = "data/tickets.json";
 const INDEX_PATH = "data/scans/index.json";
@@ -134,7 +135,7 @@ function ticketsChanged() {
 function renderTicketsState() {
   $("#tickets-empty").hidden = tickets.length > 0;
   $("#ticket-table").hidden = tickets.length === 0;
-  $("#tickets-state").textContent = `${plural(tickets.length, "ticket")}${ticketsDirty ? ", not saved yet" : ""}`;
+  $("#tickets-state").textContent = `${plural(tickets.length, "game")}, ${plural(sumOf(tickets, "count"), "ticket")}${ticketsDirty ? ", not saved yet" : ""}`;
 }
 
 function renderTickets() {
@@ -159,6 +160,19 @@ function renderTickets() {
             ticketsChanged();
           },
         })),
+        h("td", {}, h("input", {
+          type: "number",
+          min: 0,
+          value: ticket.count,
+          "aria-label": `Number of ${ticket.name} tickets`,
+          inputmode: "numeric",
+          onchange: (e) => {
+            const count = Math.round(Number(e.target.value));
+            if (count >= 0) ticket.count = count;
+            e.target.value = ticket.count;
+            ticketsChanged();
+          },
+        })),
         h("td", {}, h("button", {
           type: "button",
           "aria-label": `Remove ${ticket.name}`,
@@ -176,18 +190,18 @@ function renderTickets() {
 
 function renderPasteCount() {
   const text = $("#paste").value;
-  const count = parseTickets(text).length;
-  $("#paste-count").textContent = text.trim() ? `${plural(count, "ticket")} found` : "";
-  $("#paste-replace").disabled = $("#paste-add").disabled = count === 0;
+  const found = parseTickets(text);
+  $("#paste-count").textContent = text.trim() ? `${plural(found.length, "game")}, ${plural(sumOf(found, "count"), "ticket")} found` : "";
+  $("#paste-replace").disabled = $("#paste-add").disabled = found.length === 0;
 }
 
 function usePaste(keep) {
-  tickets = dedupe([...keep, ...parseTickets($("#paste").value)]);
+  tickets = mergeInto(keep, parseTickets($("#paste").value));
   $("#paste").value = "";
   renderPasteCount();
   ticketsChanged();
   renderTickets();
-  notify("Check the names and prices below, then save the ticket list.");
+  notify("Check the names and numbers below, then save the ticket list.");
 }
 
 $("#paste").addEventListener("input", renderPasteCount);
@@ -195,10 +209,10 @@ $("#paste-replace").addEventListener("click", () => usePaste([]));
 $("#paste-add").addEventListener("click", () => usePaste(tickets));
 $("#save-tickets").addEventListener("click", (e) =>
   save(e.currentTarget, "Save ticket list", async () => {
-    const list = dedupe(tickets.map((t) => ({ name: t.name.trim(), price: t.price })).filter((t) => t.name));
+    const list = savedList();
     const before = JSON.stringify(tickets);
     const content = JSON.stringify({ updatedAt: new Date().toISOString(), tickets: list }, null, 2) + "\n";
-    await store.commit(`Update ticket list (${plural(list.length, "ticket")})`, async () => ({ [TICKETS_PATH]: content }));
+    await store.commit(`Update ticket list (${plural(list.length, "game")})`, async () => ({ [TICKETS_PATH]: content }));
     if (JSON.stringify(tickets) === before) {
       tickets = list;
       ticketsDirty = false;
@@ -210,15 +224,17 @@ $("#save-tickets").addEventListener("click", (e) =>
 
 /* ---------- Totals ---------- */
 
-const sumCounts = (entries) => entries.reduce((sum, e) => sum + e.count, 0);
+const savedList = () =>
+  combine(tickets.map((t) => ({ name: t.name.trim(), price: t.price, count: t.count })).filter((t) => t.name));
 
-function totalsTable(entries) {
+function totalsTable(totals) {
+  const numbers = ["pasted", "scanned", "total"];
   return h("table", { class: "report totals" },
-    h("thead", {}, h("tr", {}, h("th", {}, "Game"), h("th", {}, "Price"), h("th", {}, "Tickets"))),
-    h("tbody", {}, gameTotals(entries).map((t) => h("tr", {},
-      h("td", {}, t.label), h("td", {}, formatPrice(t.price)), h("td", {}, String(t.count))))),
+    h("thead", {}, h("tr", {}, h("th", {}, "Game"), h("th", {}, "Pasted"), h("th", {}, "Scanned"), h("th", {}, "Total"))),
+    h("tbody", {}, totals.map((t) => h("tr", {},
+      h("td", {}, `${t.name} ${formatPrice(t.price)}`), numbers.map((n) => h("td", {}, String(t[n])))))),
     h("tfoot", {}, h("tr", {},
-      h("th", { colspan: 2, scope: "row" }, "All games"), h("td", {}, String(sumCounts(entries))))),
+      h("th", { scope: "row" }, "All games"), numbers.map((n) => h("td", {}, String(sumOf(totals, n)))))),
   );
 }
 
@@ -497,9 +513,9 @@ function renderScan() {
   editor.show(tray, tray.boxes, selected);
   renderPanel();
   const entries = allBoxes().map(toEntry);
-  $("#totals-table").replaceChildren(totalsTable(entries));
+  $("#totals-table").replaceChildren(totalsTable(gameTotals(savedList(), entries)));
   $("#progress").textContent =
-    `${entries.filter((e) => e.confirmed).length} of ${entries.length} games named, ${plural(sumCounts(entries), "ticket")}`;
+    `${entries.filter((e) => e.confirmed).length} of ${entries.length} games named, ${plural(sumOf(entries, "count"), "ticket")} scanned`;
 }
 
 $("#separate").addEventListener("click", () =>
@@ -541,9 +557,10 @@ $("#save-scan").addEventListener("click", (e) => {
       savedAt: now.toISOString(),
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       model: MODEL,
+      totals: gameTotals(savedList(), saved.flatMap((t) => t.games)),
       trays: saved,
     };
-    const summary = { id, savedAt: scan.savedAt, trays: saved.length, games: boxes.length, named: boxes.length - open, tickets: sumCounts(boxes) };
+    const summary = { id, savedAt: scan.savedAt, trays: saved.length, games: boxes.length, named: boxes.length - open, scanned: sumOf(boxes, "count"), total: sumOf(scan.totals, "total") };
     scanDirty = false;
     try {
       const photos = [...trays];
@@ -598,7 +615,7 @@ async function loadHistory() {
           },
         },
           h("strong", {}, formatTime(scan.savedAt)),
-          h("span", {}, `${plural(scan.trays, "tray")}, ${scan.named} of ${scan.games} games named, ${plural(scan.tickets, "ticket")}`)))
+          h("span", {}, `${plural(scan.trays, "tray")}, ${scan.named} of ${scan.games} games named, ${scan.scanned} scanned, ${scan.total} in total`)))
       : [h("p", { class: "muted" }, "No scans saved yet.")]));
   } catch (error) {
     if (request === historyRequest) list.replaceChildren(h("p", {}, error.message));
@@ -622,7 +639,7 @@ async function openScan({ id }) {
     }));
     if (request !== historyRequest) return;
     detail.replaceChildren(h("div", { class: "totals-block" },
-      h("h2", {}, "Tickets per game"), totalsTable(scan.trays.flatMap((t) => t.games))));
+      h("h2", {}, "Tickets per game"), totalsTable(scan.totals)));
     scan.trays.forEach((tray, i) => {
       const url = URL.createObjectURL(photos[i]);
       detailUrls.push(url);
