@@ -66,11 +66,12 @@ const found = (o) => ({
 
 test("detections keep their slant, and are matched and clamped", () => {
   const list = [{ name: "A", price: 2 }];
-  const out = boxesFromDetection({ tickets: [found({ list_number: 1, copies: 7, top_right: at(900, 10) }), found({ list_number: 9, copies: 0 })] }, list, 200, 200);
+  const out = boxesFromDetection({ tickets: [found({ list_number: 1, copies: [at(50, 5), at(45, 40), at(900, 70), at(null, 1)], top_right: at(900, 10) }), found({ list_number: 9, copies: [] })] }, list, 200, 200);
   assert.deepEqual(out[0].points, [[40, 0], [200, 10], [60, 90], [5, 80]]);
   assert.deepEqual(out[0].ticket, { name: "A", price: 2 });
   assert.equal(out[1].ticket, null);
-  assert.deepEqual(out.map((b) => b.count), [7, 1]);
+  assert.deepEqual(out.map((b) => b.count), [3, 1]);
+  assert.deepEqual(out[0].marks, [[50, 5], [45, 40], [200, 70]]);
   assert.throws(() => boxesFromDetection({}, list, 10, 10));
 });
 

@@ -20,6 +20,10 @@ In a public repository, saved photos and ticket lists are public too.
 
 ## Taking photos
 
+Photos are taken from behind the counter, so the site turns them the right way up. If yours come out upside down, use **Turn photo**; the choice is remembered for new photos.
+
+Every ticket Claude counts is marked on the photo, and numbered on the selected game. Glare on the tray cover is the most likely cause of a miss, so avoid bright reflections, and keep all four columns fully in the photo.
+
 Counts only include tickets the camera can see: a copy completely hidden behind another is missed. Fan the tickets so each top edge shows.
 
 Photograph one tray at a time, close enough that the titles on the back tickets are readable. An angle is fine. Tickets in neighbouring trays beyond the frame are ignored.
@@ -36,7 +40,7 @@ Total = pasted number + tickets scanned in all three trays. Saving a scan record
 
 ## Saved format
 
-`scan.json` holds the `totals` per game (`pasted`, `scanned`, `total`) and lists each tray's games column by column, back to front, with `name`, `price`, `count` (copies in the fan), `confirmed`, `printedText`, `column` (null for boxes drawn by hand) and the four `corners` as `[x, y]` pixels of the saved photo, clockwise from the top left. `confirmed: false` means the name is only Claude's suggestion.
+`scan.json` holds the `totals` per game (`pasted`, `scanned`, `total`) and lists each tray's games column by column, back to front, with `name`, `price`, `count` (tickets in the fan), `marks` (where Claude saw each one), `confirmed`, `printedText`, `column` (null for boxes drawn by hand) and the four `corners` as `[x, y]` pixels of the saved photo, clockwise from the top left. `confirmed: false` means the name is only Claude's suggestion.
 
 ## Development
 

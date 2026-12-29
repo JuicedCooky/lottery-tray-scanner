@@ -26,7 +26,8 @@ export function claudeSize(width, height) {
   return [lo, Math.max(roundHalfEven(lo / aspect), 1)];
 }
 
-export async function loadPhoto(file) {
+// `turned` rotates the photo half way round, for trays photographed from behind the counter.
+export async function loadPhoto(file, turned = false) {
   let bitmap;
   try {
     bitmap = await createImageBitmap(file);
@@ -39,6 +40,10 @@ export async function loadPhoto(file) {
   canvas.height = height;
   const ctx = canvas.getContext("2d");
   ctx.imageSmoothingQuality = "high";
+  if (turned) {
+    ctx.translate(width, height);
+    ctx.rotate(Math.PI);
+  }
   ctx.drawImage(bitmap, 0, 0, width, height);
   bitmap.close();
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.88));

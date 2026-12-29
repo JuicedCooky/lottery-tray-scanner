@@ -59,6 +59,15 @@ export function createEditor(host, { onSelect, onChange, onAdd } = {}) {
           g.append(s("circle", { cx, cy, r: 6 * px, class: "handle" }), hit);
         });
       }
+      // Every counted ticket gets a dot, numbered on the selected game so the count can be checked.
+      box.marks.forEach(([cx, cy], n) => {
+        const big = box === selected || (!onSelect && !editable);
+        g.append(s("circle", { cx, cy, r: (big ? 9 : 4) * px, class: "mark" }));
+        if (!big) return;
+        const number = s("text", { x: cx, y: cy + 4 * px, "font-size": 11 * px });
+        number.textContent = String(n + 1);
+        g.append(number);
+      });
       if (box === selected) top = g;
       else svg.append(g);
     });

@@ -75,6 +75,7 @@ section { display: grid; gap: var(--gap); }
 .box text { fill: #fff; font-weight: 700; text-anchor: middle; pointer-events: none; }
 .box.selected .outline { fill: #ffffff30; stroke-width: 5; }
 .box .grab { cursor: move; touch-action: none; }
+.mark { fill: var(--box); stroke: #fff; stroke-width: 1.5; vector-effect: non-scaling-stroke; pointer-events: none; }
 .handle { fill: #fff; stroke: var(--box); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .hit { fill: transparent; cursor: move; touch-action: none; }
 svg.adding { cursor: crosshair; touch-action: none; }

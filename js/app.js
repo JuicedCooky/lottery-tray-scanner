@@ -11,6 +11,7 @@ const TICKETS_PATH = "data/tickets.json";
 const INDEX_PATH = "data/scans/index.json";
 const PAGES = ["scan", "tickets", "history"];
 const KEYS = "tray-scanner";
+const TURN = "tray-scanner-turn";
 
 let settings = readSettings();
 let store = createStore(settings);
@@ -248,7 +249,7 @@ const editor = createEditor($("#editor"), {
   },
   onAdd: (points) => {
     const tray = trays[current];
-    const box = { points, column: null, count: 1, printed: "", ticket: null, confirmed: false };
+    const box = { points, column: null, count: 1, marks: [], printed: "", ticket: null, confirmed: false };
     tray.boxes = [...tray.boxes, box];
     scanDirty = true;
     adding = false;
@@ -264,6 +265,7 @@ const toEntry = (box) => ({
   price: box.ticket?.price ?? null,
   count: box.count,
   confirmed: box.confirmed,
+  marks: box.marks,
   printedText: box.printed,
   column: box.column,
   corners: box.points,
@@ -290,13 +292,29 @@ function openTray(index) {
   select(trays[index].boxes.find((b) => !b.confirmed) ?? null);
 }
 
+// Trays are normally photographed from behind the counter, so photos are turned unless told otherwise.
+const turnPhotos = () => localStorage.getItem(TURN) !== "no";
+
+async function turnPhoto() {
+  const index = current;
+  const tray = trays[index];
+  localStorage.setItem(TURN, tray.turned ? "no" : "yes"); // new photos follow the last choice
+  await usePhoto(index, tray.file, !tray.turned);
+}
+
 async function setPhoto(index, file) {
   const old = trays[index];
   if (old?.boxes.length && !confirm(`Replace the photo and remove the ${old.boxes.length === 1 ? "box" : `${old.boxes.length} boxes`} on tray ${index + 1}?`)) return;
+  await usePhoto(index, file, turnPhotos());
+}
+
+async function usePhoto(index, file, turned) {
+  const old = trays[index];
   try {
-    const photo = await loadPhoto(file);
+    const photo = await loadPhoto(file, turned);
+    if (trays[index] !== old) return; // another photo was chosen meanwhile
     if (old) URL.revokeObjectURL(old.url);
-    trays[index] = { ...photo, url: URL.createObjectURL(photo.blob), boxes: [], state: "ready", error: "" };
+    trays[index] = { ...photo, file, turned, url: URL.createObjectURL(photo.blob), boxes: [], state: "ready", error: "" };
     scanDirty = true;
     openTray(index);
   } catch (error) {
@@ -444,6 +462,7 @@ function renderPanel() {
       h("input", { id: "count", type: "number", min: 1, inputmode: "numeric", value: selected.count, onchange: (e) => setCount(box, e.target.value) }),
       h("button", { type: "button", "aria-label": "One more", onclick: () => setCount(selected, selected.count + 1) }, "+"),
     ),
+    selected.marks.length ? h("p", { class: "muted" }, `Claude counted ${selected.marks.length}, numbered on the photo.`) : "",
     h("div", { class: "actions" },
       status === "suggested" && h("button", { type: "button", class: "primary", onclick: () => assign(selected.ticket) }, "Confirm name"),
       status === "named" && h("button", {
@@ -507,6 +526,8 @@ function renderScan() {
   if (!tray) return;
   $("#tray-title").textContent = `Tray ${current + 1}`;
   $("#accept").hidden = !tray.boxes.some((b) => boxStatus(b) === "suggested");
+  $("#turn").hidden = tray.boxes.length > 0;
+  $("#turn").disabled = tray.state === "working";
   $("#add-box").disabled = tray.state === "working";
   $("#add-box").setAttribute("aria-pressed", String(adding));
   editor.setAdding(adding);
@@ -520,6 +541,7 @@ function renderScan() {
 
 $("#separate").addEventListener("click", () =>
   separate([0, 1, 2].filter((i) => trays[i] && !trays[i].boxes.length && trays[i].state !== "working")));
+$("#turn").addEventListener("click", turnPhoto);
 $("#add-box").addEventListener("click", () => {
   adding = !adding;
   renderScan();
@@ -658,7 +680,7 @@ async function openScan({ id }) {
       ));
       createEditor(stage).show(
         { url, width: tray.width, height: tray.height },
-        tray.games.map((t) => ({ points: t.corners, ticket: t.name && { name: t.name }, confirmed: t.confirmed })),
+        tray.games.map((t) => ({ points: t.corners, ticket: t.name && { name: t.name }, confirmed: t.confirmed, marks: t.marks })),
       );
     });
   } catch (error) {

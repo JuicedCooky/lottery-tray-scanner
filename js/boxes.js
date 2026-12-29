@@ -1,5 +1,6 @@
 // A box outlines one ticket game in a tray. `points` holds its corners in image pixels, clockwise
-// from the top left: [[x, y], ...]. `count` is how many copies are in the fan. Trays are photographed at an angle, so boxes are rarely upright.
+// from the top left: [[x, y], ...]. `count` is how many tickets are in the fan, and
+// `marks` are the points where Claude saw each of them. Trays are photographed at an angle, so boxes are rarely upright.
 
 export const MIN_SIDE = 12;
 
@@ -57,11 +58,15 @@ export function boxesFromDetection(found, tickets, width, height) {
       points = rectPoints(b.x, b.y, b.w, b.h);
       if (!isUsable(points)) continue;
     }
+    const marks = (Array.isArray(t.copies) ? t.copies : [])
+      .filter((c) => Number.isFinite(c?.x) && Number.isFinite(c?.y))
+      .map((c) => [clamp(c.x, width), clamp(c.y, height)]);
     const match = Number.isInteger(t.list_number) ? tickets[t.list_number - 1] : undefined;
     boxes.push({
       points,
       column: Number.isInteger(t.column) ? t.column : 0,
-      count: Number.isInteger(t.copies) && t.copies > 0 ? t.copies : 1,
+      count: Math.max(marks.length, 1),
+      marks,
       printed: String(t.printed_text ?? ""),
       ticket: match ? { name: match.name, price: match.price } : null,
       confirmed: false,
